@@ -1,0 +1,9 @@
+<component name="libraryTable">
+  <library name="HiJson">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/store/HiJson.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

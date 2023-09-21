@@ -1,0 +1,16 @@
+<component name="libraryTable">
+  <library name="lib">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/lib/org-openide-windows.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/rsyntaxtextarea.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/gson.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/commons-lang-2.4.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/org-openide-awt.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/org-openide-util.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/org-netbeans-swing-tabcontrol.jar!/" />
+      <root url="jar://$PROJECT_DIR$/lib/fastjson-1.1.28.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>
