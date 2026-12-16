@@ -1,12 +1,15 @@
-﻿# HiJson，一款json字符串格式化查看的桌面工具
+# HiJson
 
-HiJson一款json字符串格式化查看工具,在web开发中，开发者若使用json作为数据交换格式，那么她将给开发者带来非常强大的的辅助，可谓是web开发必备之神器。
+HiJson 是一款本地 JSON 查看器，支持格式化、树形预览、键值表、查找和多标签编辑。
 
-JSON作为一种数据交换格式越来越多地被用于web开发中，并在很多场合中取代了xml。具有相同的数据信息，json有比XML更小的数据传输量，和在前台开发中更方便的操作性。但json字符串的缺点是不方便开发人员直接阅读，对于数据问题的定位带来非常大的不方便。相对于xml多如牛毛的各种解析查看工具，json这方面的工具却是凤毛麟角。HiJson为json字符串的解析查看，带来的非常大的方便性，工具虽小，但功能强大。为开发人员提供不可或缺的辅助作用，web程序员之必备！
+[下载最新版本](https://github.com/lxlfpeng/HiJson/releases/latest) · [查看自动构建](https://github.com/lxlfpeng/HiJson/actions/workflows/release.yml)
 
-HiJson使用java开发，基于gson包，格式化json字符并以树的形式展示，支持各种常用操作，支持多标签！
+## 使用
 
-
+- 在「设置」中选择「亮色模式」或「暗色模式」，所有标签页立即切换，重启后保留选择。
+- 格式化保留 JSON 转义、数字和 null。粘贴与打开文件时，JSON 解析和树构建在后台完成，可点击「取消」。编辑内容或关闭标签会取消当前任务。
+- 默认按 UTF-8 打开文件，支持 UTF-8 BOM。解码失败时可以选择按 GBK 重试。保存统一使用 UTF-8。
+- 在「工具」中单独执行反转义。清除反斜杠会修改字符串内容，请仅在需要时使用。
 
 ## 预览树右键菜单
 
@@ -20,13 +23,38 @@ HiJson使用java开发，基于gson包，格式化json字符并以树的形式�
 
 此选项默认关闭。会话文件为明文，macOS 上位于 `~/Library/Application Support/HiJson/session.json`。关闭选项会立即删除保存的会话，保留当前窗口中的内容。强制退出时可能丢失最近的修改。
 
-## Requirement
+## 下载与运行
 
-* NetBeans IDE 8
-* JDK 1.7 or higher
+| 平台 | 发布文件 | 用法 |
+| --- | --- | --- |
+| Apple Silicon | `macOS-arm64.dmg` | 将 HiJson 拖到「应用程序」 |
+| Intel Mac | `macOS-x64.dmg` | 将 HiJson 拖到「应用程序」 |
+| Windows x64 | `Windows-x64.exe` | 运行安装程序 |
+| Linux x64 | `Linux-x64.tar.gz` | 解压后运行 `HiJson/bin/HiJson` |
+| 通用 JAR | `HiJson-版本号.jar` | 使用 Java 8 或更高版本运行 |
 
+平台包内置 Java 运行时。发行文件附带 `SHA256SUMS.txt`。macOS 包未经过 Apple 公证，Windows 安装包未使用商业证书签名。
 
+## 源码构建
 
+使用 JDK 21 和 Maven 3.9 或更高版本。IDE 请以 `pom.xml` 导入 Maven 项目。旧的 NetBeans 工程、`lib/`、`out/`、`store/` 和 `Release/` 中的历史编译产物不作为新版构建的类路径。
+
+```sh
+mvn clean verify
+java -jar target/HiJson.jar
+```
+
+在目标系统上使用 JDK 21 的 jpackage 生成平台包。例如在 Apple Silicon 上执行以下命令，输出位于 `target/packages/`。
+
+```sh
+bash scripts/package.sh 2.2.0 macOS-arm64
+```
+
+其他目标为 `macOS-x64`、`Windows-x64` 和 `Linux-x64`。Windows 使用 Git Bash 和 WiX 3。
+
+## 自动发布
+
+主分支推送和 PR 会运行测试并构建 JAR。在 Actions 中手动运行工作流可检查所有平台的包。发布时先同步更新 `pom.xml` 和 `src/hi/chyl/json/resources/MainApp.properties` 的版本，提交并推送后，再推送匹配的版本标签，例如 `v2.2.0`。所有平台打包成功后，工作流会校验五个文件并创建正式 GitHub Release。
 
 ## About
 
