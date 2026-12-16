@@ -7,7 +7,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 public final class EditorSessionTest {
-    public static void main(String[] args) throws Exception {
+    @org.junit.Test
+    public void roundTripsDraftsAndDetectsCorruption() throws Exception {
         Path directory = Files.createTempDirectory("hijson-session");
         Path file = directory.resolve("session.json");
         try {

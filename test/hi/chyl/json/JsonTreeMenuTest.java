@@ -40,7 +40,7 @@ public final class JsonTreeMenuTest {
     private void run() throws Exception {
         String json = "{\"body\":{\"user\":{\"id\":1},\"tags\":[[null]]},\"id\":99,"
                 + "\"other\":{\"nested\":{\"a : b\":\"x\\\"y\"}}}";
-        JsonTreeNode root = new JsonTreeNode("JSON", new JsonParser().parse(json));
+        JsonTreeNode root = new JsonTreeNode("JSON", JsonParser.parseString(json));
         JTree tree = new JTree(root);
         TreePath all = new TreePath(root);
         TreePath body = child(all, 0);
@@ -83,14 +83,15 @@ public final class JsonTreeMenuTest {
         item(menu, "展开所有节点").doClick(0);
         check(tree.isExpanded(nested) && tree.isExpanded(user), "Re-expand failed");
 
-        JsonTreeNode array = new JsonTreeNode("JSON", new JsonParser().parse("[{\"id\":7},{\"id\":8}]"));
+        JsonTreeNode array = new JsonTreeNode("JSON", JsonParser.parseString("[{\"id\":7},{\"id\":8}]"));
         JPopupMenu entry = new JsonTreeMenu(new JTree(array), child(child(new TreePath(array), 0), 0), clipboard);
         copy(entry, "复制 路径", "[0].id");
         copy(entry, "复制Value", "7");
         copy(entry, "复制 同路径键值", "7\n8\n");
     }
 
-    public static void main(String[] args) throws Exception {
+    @org.junit.Test
+    public void copiesAndExpandsSelectedBranches() throws Exception {
         SwingUtilities.invokeAndWait(new Runnable() {
             public void run() {
                 try {

@@ -1,49 +1,36 @@
 package hi.chyl.json;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.serializer.SerializerFeature;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
+import com.formdev.flatlaf.FlatClientProperties;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.FileDialog;
 import java.awt.FlowLayout;
 import java.awt.Image;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.ComponentEvent;
-import java.awt.event.ComponentListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.EventObject;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.function.IntConsumer;
 import javax.swing.ActionMap;
+import javax.swing.ButtonGroup;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
-import org.jdesktop.application.SingleFrameApplication;
-import org.jdesktop.application.FrameView;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -52,45 +39,34 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
-import javax.swing.JTable;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToolBar;
 import javax.swing.JTree;
-import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableCellRenderer;
-import javax.swing.table.TableColumn;
+import javax.swing.SwingWorker;
 import javax.swing.text.Document;
 import javax.swing.text.Segment;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
-import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import org.apache.commons.lang.StringEscapeUtils;
-import org.apache.commons.lang.StringUtils;
-import org.fife.ui.rsyntaxtextarea.RSyntaxDocument;
-import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
-import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
-import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
-import org.fife.ui.rsyntaxtextarea.Token;
-import org.fife.ui.rtextarea.RTextScrollPane;
 import org.jdesktop.application.Application;
+import org.jdesktop.application.FrameView;
 import org.jdesktop.application.ResourceMap;
-import org.netbeans.swing.tabcontrol.DefaultTabDataModel;
-import org.netbeans.swing.tabcontrol.TabData;
-import org.netbeans.swing.tabcontrol.TabDataModel;
-import org.netbeans.swing.tabcontrol.TabbedContainer;
+import org.jdesktop.application.SingleFrameApplication;
 
 public class MainView extends FrameView {
     private JDialog     aboutBox;
-    private TabDataModel tabDataModel;
-    private TabbedContainer  tabbedContainer;
+    private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
+    private final Appearance appearance;
+    private boolean saving;
     private boolean isTxtFindDlgOpen = false;
     private boolean isTreeFinDlgdOpen = false;
     private List<TreePath> treePathLst = new ArrayList<TreePath>();
@@ -99,13 +75,18 @@ public class MainView extends FrameView {
     private final Path sessionFile;
     private final JCheckBoxMenuItem restoreOnStartup = new JCheckBoxMenuItem("启动时恢复上次会话");
     
-    public MainView(SingleFrameApplication app) {
+    public MainView(SingleFrameApplication app, Appearance appearance) {
         super(app);
+        this.appearance = appearance;
         sessionFile = app.getContext().getLocalStorage().getDirectory().toPath().resolve("session.json");
         resourceMap = Application.getInstance(MainApp.class).getContext().getResourceMap(MainView.class);
         initUI();
         app.addExitListener(new Application.ExitListener() {
             public boolean canExit(EventObject event) {
+                if (saving) {
+                    JOptionPane.showMessageDialog(getFrame(), "正在保存文件，请稍后再退出。");
+                    return false;
+                }
                 if (!restoreOnStartup.isSelected()) return true;
                 try {
                     saveSession();
@@ -130,7 +111,7 @@ public class MainView extends FrameView {
         setToolBar(createToolBar());
         setMenuBar(createMenuBar());
         initTabbedContainer();
-        setComponent(tabbedContainer);
+        setComponent(tabs);
     }
 
     private JToolBar createToolBar(){
@@ -140,7 +121,7 @@ public class MainView extends FrameView {
         JButton btnAppTitle = new JButton("标题修改");
         JButton btnFormat = new JButton("格式化(F)");
         JButton btnClean = new JButton("清空(D)");
-        JButton btnParse = new JButton("粘帖(V)");
+        JButton btnParse = new JButton("粘贴(V)");
         JButton btnNewLine = new JButton("清除(\\n)");
         JButton btnXG = new JButton("清除(\\)");
         JButton btnTxtFind = new JButton("文本查找");
@@ -149,11 +130,11 @@ public class MainView extends FrameView {
         JButton btnSelTabName = new JButton("标签名修改");
         JButton btnCloseTab = new JButton("关闭标签");
         
-        //btnFormat.setBackground(Color.GREEN);
+        toolbar.setFloatable(false);
+        toolbar.setRollover(true);
 
         btnAppTitle.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                System.out.println(textField.getText());
                 getFrame().setTitle(textField.getText());
             }
         });
@@ -219,8 +200,7 @@ public class MainView extends FrameView {
             public void actionPerformed(ActionEvent e) {
                 int selIndex = getTabIndex();
                 if(selIndex>=0){
-                    tabDataModel.setText(selIndex, textField.getText());
-                    System.out.println("Modify HashCode : " + getTree(selIndex).hashCode() + " . TabTitle : " + textField.getText() + " !");
+                    tabs.setTitleAt(selIndex, textField.getText());
                 }
             }
         });
@@ -235,7 +215,7 @@ public class MainView extends FrameView {
             public void actionPerformed(ActionEvent e) {
                 int selIndex = getTabIndex();
                 if(selIndex >= 0){
-                    tabDataModel.removeTab(selIndex);
+                    closeTab(selIndex);
                 }
             }
         });
@@ -256,7 +236,7 @@ public class MainView extends FrameView {
     }
 
     private int getTabIndex(){
-        return tabbedContainer.getSelectionModel().getSelectedIndex();
+        return tabs.getSelectedIndex();
     }
 
     private JMenuItem createMenuItem(String name,int keyCode){
@@ -282,7 +262,7 @@ public class MainView extends FrameView {
         JMenuItem menuItemOpenFile = createMenuItem("menuItemOpenFile", KeyEvent.VK_O);
         menuItemOpenFile.addActionListener(new ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                openFileAction(getTextArea());
+                openFileAction();
             }
         });
         fileMenu.add(menuItemOpenFile);
@@ -290,7 +270,7 @@ public class MainView extends FrameView {
         JMenuItem menuItemSaveFile = createMenuItem("menuItemSaveFile", KeyEvent.VK_S);
         menuItemSaveFile.addActionListener(new ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                saveFileAction(getTextArea());
+                saveFileAction(menuItemSaveFile);
             }
         });
         fileMenu.add(menuItemSaveFile);
@@ -373,6 +353,28 @@ public class MainView extends FrameView {
                 }
             }
         });
+        ButtonGroup themes = new ButtonGroup();
+        JRadioButtonMenuItem light = new JRadioButtonMenuItem("亮色模式", !appearance.isDark());
+        JRadioButtonMenuItem dark = new JRadioButtonMenuItem("暗色模式", appearance.isDark());
+        themes.add(light);
+        themes.add(dark);
+        ActionListener change = e -> {
+            try {
+                appearance.select(e.getSource() == dark);
+                for (int i = 0; i < tabs.getTabCount(); i++) {
+                    tab(i).applyTheme();
+                    setNodeIcon(tab(i).tree);
+                }
+            } catch (IOException ex) {
+                (appearance.isDark() ? dark : light).setSelected(true);
+                showMessageDialog("无法保存主题设置", ex.getMessage());
+            }
+        };
+        light.addActionListener(change);
+        dark.addActionListener(change);
+        settingsMenu.add(light);
+        settingsMenu.add(dark);
+        settingsMenu.addSeparator();
         settingsMenu.add(restoreOnStartup);
         menuBar.add(settingsMenu);
 
@@ -398,8 +400,8 @@ public class MainView extends FrameView {
     private void saveSession() throws IOException {
         EditorSession session = new EditorSession();
         session.selectedIndex = getTabIndex();
-        for (TabData tab : tabDataModel.getTabs()) {
-            session.tabs.add(new EditorSession.Tab(tab.getText(), getTextArea(tab).getText()));
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            session.tabs.add(new EditorSession.Tab(tabs.getTitleAt(i), tab(i).editor.getText()));
         }
         session.save(sessionFile);
     }
@@ -417,51 +419,26 @@ public class MainView extends FrameView {
         }
     }
 
-    private TabData restoreTab(EditorSession.Tab saved) {
-        TabData tab = newTabData(saved.title, saved.title, null);
-        RSyntaxTextArea editor = (RSyntaxTextArea) getTextArea(tab);
-        editor.setText(saved.text);
-        editor.discardAllEdits();
-        editor.setCaretPosition(0);
-        if (saved.text.trim().isEmpty()) return tab;
-        try {
-            // Rebuild the tree without formatting or modifying drafts.
-            JsonElement element = new JsonParser().parse(saved.text);
-            setJsonTree(getTree(tab), element);
-        } catch (JsonParseException ex) {
-            // Incomplete JSON is a valid editor draft. Leave its tree empty.
-        }
-        return tab;
-    }
-
     private void initTabbedContainer() {
+        tabs.putClientProperty(FlatClientProperties.TABBED_PANE_TAB_CLOSABLE, true);
+        tabs.putClientProperty(FlatClientProperties.TABBED_PANE_TAB_CLOSE_CALLBACK, (IntConsumer) this::closeTab);
+        tabs.putClientProperty(FlatClientProperties.TABBED_PANE_TAB_CLOSE_TOOLTIPTEXT, "关闭标签");
+        tabs.addChangeListener(e -> resetSearch());
         EditorSession session = loadSession();
         restoreOnStartup.setSelected(session != null);
-        TabData[] tabs;
-        int selected = 0;
         if (session == null || session.tabs.isEmpty()) {
-            tabs = new TabData[] { newTabData("Welcome!", "This is a Tab!", null) };
+            addTab("Welcome!", true);
         } else {
-            tabs = new TabData[session.tabs.size()];
-            for (int i = 0; i < tabs.length; i++) {
-                tabs[i] = restoreTab(session.tabs.get(i));
+            for (EditorSession.Tab saved : session.tabs) {
+                addTab(saved.title, false).restore(saved.text);
             }
-            selected = session.selectedIndex;
+            tabs.setSelectedIndex(session.selectedIndex);
         }
-        tabDataModel = new DefaultTabDataModel(tabs);
-        tabbedContainer = new TabbedContainer(tabDataModel, TabbedContainer.TYPE_EDITOR);
-        tabbedContainer.getSelectionModel().setSelectedIndex(selected);
-        tabbedContainer.setShowCloseButton(true);
+    }
 
-        tabbedContainer.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                //System.out.println("@@@:TabbedContainerActionCommand = "+e.getActionCommand());
-                if("select".equalsIgnoreCase(e.getActionCommand())){
-                    treePathLst.clear();
-                }
-            }
-        });
-
+    private void resetSearch() {
+        treePathLst.clear();
+        curPos = 0;
     }
 
     public void showAboutBox() {
@@ -473,224 +450,42 @@ public class MainView extends FrameView {
         MainApp.getApplication().show(aboutBox);
     }
 
-    private TabData newTabData(String tabName,String tabTip,Icon icon){
-        final JSplitPane splitPane = new JSplitPane();
-        splitPane.addComponentListener(new ComponentListener() {
-            public void componentResized(ComponentEvent e) {
-                 splitPane.setDividerLocation(0.45);
-            }
-            public void componentMoved(ComponentEvent e) {}
-            public void componentShown(ComponentEvent e) {}
-            public void componentHidden(ComponentEvent e) {}
+    private EditorTab addTab(String title, boolean select) {
+        EditorTab tab = new EditorTab();
+        tab.editor.addMouseListener(new TextAreaMouseListener());
+        setNodeIcon(tab.tree);
+        tab.tree.addPropertyChangeListener("model", e -> {
+            if (tab == activeTab()) resetSearch();
         });
-
-        RSyntaxTextArea textArea = newTextArea();
-       
-//        textArea.set
-        RTextScrollPane sp = new RTextScrollPane(textArea);
-        sp.setFoldIndicatorEnabled(true);
-        splitPane.setLeftComponent(sp);
-        //splitPane.setLeftComponent(new JScrollPane(textArea));
-
-        final JSplitPane rightSplitPane = new JSplitPane();
-        rightSplitPane.addComponentListener(new ComponentListener() {
-            public void componentResized(ComponentEvent e) {
-                int w = rightSplitPane.getWidth();
-                if(w>500){
-                    rightSplitPane.setDividerLocation((w-220)/(w*1.0f));
-                }else{
-                    rightSplitPane.setDividerLocation(0.8);
-                }
-            }
-            public void componentMoved(ComponentEvent e) {}
-            public void componentShown(ComponentEvent e) {}
-            public void componentHidden(ComponentEvent e) {}
-        });
-        
-        JTree tree = newTree();
-
-        rightSplitPane.setLeftComponent(new JScrollPane(tree));
-        JTable table = newTable();
-        rightSplitPane.setRightComponent(new JScrollPane(table));
-
-        splitPane.setRightComponent(rightSplitPane);
-        
-        TabData tabData = new TabData(splitPane, icon, tabName, tabTip);
-        
-        return tabData;
+        tabs.addTab(title, tab);
+        if (select) tabs.setSelectedComponent(tab);
+        return tab;
     }
 
-    private RSyntaxTextArea newTextArea(){
-//        JTextArea textArea = new JTextArea();
-//        textArea.setAutoscrolls(true);
-////      textArea.getDocument().addUndoableEditListener(undoMg);
-//        textArea.addMouseListener(new TextAreaMouseListener());
-        RSyntaxTextArea textArea = new RSyntaxTextArea();
-        textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT);
-        ((RSyntaxDocument) textArea.getDocument()).setSyntaxStyle(new JsonTokenMaker());
-        textArea.setCodeFoldingEnabled(true);
-        textArea.setAntiAliasingEnabled(true);
-        textArea.setAutoscrolls(true);
-
-        SyntaxScheme scheme = textArea.getSyntaxScheme();
-//        scheme.getStyle(Token.COMMENT_KEYWORD).foreground = Color.red;
-//      scheme.getStyle(Token.DATA_TYPE).foreground = Color.blue;
-        scheme.getStyle(Token.LITERAL_STRING_DOUBLE_QUOTE).foreground = Color.BLUE;
-        scheme.getStyle(Token.LITERAL_NUMBER_DECIMAL_INT).foreground = new Color(164, 0, 0);
-        scheme.getStyle(Token.LITERAL_NUMBER_FLOAT).foreground = new Color(164, 0, 0);
-        scheme.getStyle(Token.LITERAL_BOOLEAN).foreground = Color.RED;
-        scheme.getStyle(Token.OPERATOR).foreground = Color.BLACK;
-        textArea.revalidate();
-        textArea.addMouseListener(new TextAreaMouseListener());
-       
-        return textArea;
+    private void closeTab(int index) {
+        tab(index).cancelPreview();
+        tabs.removeTabAt(index);
+        if (tabs.getTabCount() == 0) addTab("Welcome!", true);
     }
 
-    private JTree newTree(){
-        JsonTreeNode root = new JsonTreeNode("JSON", null);
-        DefaultTreeModel model = new DefaultTreeModel(root);
-        JTree tree = new JTree(model);
-        tree.addTreeSelectionListener(new javax.swing.event.TreeSelectionListener() {
-            public void valueChanged(javax.swing.event.TreeSelectionEvent evt) {
-                treeSelection(getTree(),getTable());
-            }
-        });
-        setNodeIcon(tree);
-        JsonTreeMenu.install(tree);
-        return tree;
+    private EditorTab tab(int index) {
+        return (EditorTab) tabs.getComponentAt(index);
     }
 
-    private JTable newTable(){
-        String col[] ={"key","value"};
-        DefaultTableModel tm = new DefaultTableModel();
-        tm.setColumnCount(2);
-        tm.setColumnIdentifiers(col);
-        JTable table = new JTable(tm);
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        table.setAutoscrolls(true);
-        table.setMinimumSize(new Dimension(160, 100));
-        return table;
+    private EditorTab activeTab() {
+        return (EditorTab) tabs.getSelectedComponent();
     }
 
-    private void treeSelection(JTree tree,JTable table){
-        JsonTreeNode selNode = (JsonTreeNode) tree.getLastSelectedPathComponent();
-        if (selNode == null) return;
-        DefaultTableModel tm = (DefaultTableModel) table.getModel();
-        int rows = selNode.isLeaf() ? 1 : selNode.getChildCount();
-        tm.setRowCount(rows);
-        for (int i = 0; i < rows; i++) {
-            JsonTreeNode row = selNode.isLeaf() ? selNode : (JsonTreeNode) selNode.getChildAt(i);
-            tm.setValueAt(row.key(), i, 0);
-            tm.setValueAt(row.displayValue(), i, 1);
-        }
-        table.setModel(tm);
-        TableColumn column0 = table.getColumnModel().getColumn(0);
-        column0.setPreferredWidth(getPreferredWidthForColumn(table,column0));
-        TableColumn column1 = table.getColumnModel().getColumn(1);
-        column1.setPreferredWidth(getPreferredWidthForColumn(table,column1));
-        table.updateUI();
+    private JTextArea getTextArea() {
+        return activeTab().editor;
     }
 
-    private int addTab(String tabName,boolean isSel){
-        TabData  tabData = newTabData(tabName,tabName,null);
-        int newIndex = tabbedContainer.getTabCount();
-        tabDataModel.addTab(newIndex, tabData);
-        if(isSel){
-            tabbedContainer.getSelectionModel().setSelectedIndex(newIndex);
-        }
-        return newIndex;
+    private JTree getTree() {
+        return activeTab().tree;
     }
 
-    private JTextArea getTextArea(){
-        int selIndex = getTabIndex();
-        return selIndex >= 0 ? getTextArea(tabDataModel.getTab(selIndex)) : null;
-    }
-
-    private JTextArea getTextArea(TabData tab) {
-        JSplitPane splitPane = (JSplitPane) tab.getComponent();
-        JScrollPane scrollPane = (JScrollPane) splitPane.getLeftComponent();
-        return (JTextArea) scrollPane.getViewport().getView();
-    }
-
-     private JTree getTree(TabData tabData){
-         if(tabData==null){
-             return null;
-         }
-         JSplitPane selSplitPane = (JSplitPane)tabData.getComponent();
-         JSplitPane rightSplitPane = (JSplitPane)selSplitPane.getRightComponent();
-         JScrollPane sp = (JScrollPane)rightSplitPane.getLeftComponent();
-         JViewport vp = (JViewport)sp.getComponent(0);
-         JTree t = (JTree)vp.getComponent(0);
-         return t;
-     }
-
-    private JTree getTree(int tabIndex){
-        if(tabIndex >= 0){
-            TabData selTabData = tabDataModel.getTab(tabIndex);
-            return getTree(selTabData);
-        }
-        return null;
-    }
-
-    private JTree getTree(){
-        return getTree(getTabIndex());
-    }
-
-    private JTable getTable(int tabIndex){
-        if(tabIndex >= 0){
-            TabData selTabData = tabDataModel.getTab(tabIndex);
-            JSplitPane selSplitPane = (JSplitPane)selTabData.getComponent();
-            JSplitPane rightSplitPane = (JSplitPane)selSplitPane.getRightComponent();
-            JScrollPane sp = (JScrollPane)rightSplitPane.getRightComponent();
-            JViewport vp = (JViewport)sp.getComponent(0);
-            JTable t = (JTable)vp.getComponent(0);
-            return t;
-        }
-        return null;
-    }
-
-    private JTable getTable(){
-        return getTable(getTabIndex());
-    }
-
-    private void formatJson(){
-        //格式化字符串
-        JsonElement jsonEle = null;
-        JTextArea ta = getTextArea();
-        String text = ta.getText();
-        try {
-            JsonParser parser = new JsonParser();
-            
-            Object obj = JSON.parse(text);
-            text = JSON.toJSONString(obj,SerializerFeature.WriteMapNullValue);
-            jsonEle =  parser.parse(text);
-            if(jsonEle!=null && !jsonEle.isJsonNull()){
-                GsonBuilder gb = new GsonBuilder();
-                gb.setPrettyPrinting();
-                gb.serializeNulls();
-                Gson gson = gb.create();
-                String jsonStr = gson.toJson(jsonEle);
-                if(jsonStr!=null){
-                    jsonStr = StringEscapeUtils.unescapeJava(jsonStr);
-                    ta.setText(jsonStr);
-                }
-            }else{
-                showMessageDialog("非法JSON字符串！","是否缺少开始“{”或结束“}”？");
-            }
-        }catch (Exception ex) {
-            showMessageDialog("非法JSON字符串！",ex.getMessage());
-            return;
-        }
-        System.gc();
-
-        setJsonTree(getTree(), jsonEle);
-        System.gc();
-    }
-
-    private void setJsonTree(JTree tree, JsonElement jsonEle) {
-        treePathLst.clear();
-        DefaultTreeModel model = (DefaultTreeModel) tree.getModel();
-        model.setRoot(new JsonTreeNode("JSON", jsonEle));
+    private void formatJson() {
+        activeTab().format();
     }
 
     private void setNodeIcon(JTree tree) {
@@ -736,32 +531,6 @@ public class MainView extends FrameView {
         dlg.getContentPane().add(new JScrollPane(ta), BorderLayout.CENTER);
         MainApp.getApplication().show(dlg);
     }
-
-    //[start]自动调列宽
-    private int getPreferredWidthForColumn(JTable table,TableColumn col) {
-        int hw = columnHeaderWidth(table,col);  // hw = header width
-        int cw = widestCellInColumn(table,col);  // cw = column width
-        return hw > cw ? hw : cw;
-
-    }
-    private int columnHeaderWidth(JTable table,TableColumn col) {
-        TableCellRenderer renderer = table.getTableHeader().getDefaultRenderer();
-        Component comp = renderer.getTableCellRendererComponent(table, col.getHeaderValue(), false, false, 0, 0);
-        return comp.getPreferredSize().width;
-    }
-    private int widestCellInColumn(JTable table,TableColumn col) {
-        int c = col.getModelIndex();
-        int width = 0, maxw = 0;
-        for (int r = 0; r < table.getRowCount(); r++) {
-            TableCellRenderer renderer = table.getCellRenderer(r, c);
-            Component comp = renderer.getTableCellRendererComponent(table, table.getValueAt(r, c), false, false, r, c);
-            width = comp.getPreferredSize().width;
-            maxw = width > maxw ? width : maxw;
-        }
-        if(maxw<90)maxw = 90;
-        return maxw + 10;
-    }
-    //[end]自动调列宽
 
     private void modifyDialgTitle(JDialog dlg,boolean flag,int n){
         String[] tmp = dlg.getTitle().split("-");
@@ -906,7 +675,6 @@ public class MainView extends FrameView {
                 }else{
                     isTreeFinDlgdOpen = false;
                 }
-                System.gc();
             }
             public void windowClosed(WindowEvent e) { }
             public void windowIconified(WindowEvent e) {}
@@ -977,12 +745,7 @@ public class MainView extends FrameView {
     }
 
     private void changeLayout() {
-        int selIndex = getTabIndex();
-        if(selIndex < 0){
-            return;
-        }
-        TabData selTabData = tabDataModel.getTab(selIndex);
-        JSplitPane splitPane = (JSplitPane)selTabData.getComponent();
+        JSplitPane splitPane = activeTab().split;
         if (splitPane.getOrientation() == JSplitPane.VERTICAL_SPLIT) {
             splitPane.setOrientation(JSplitPane.HORIZONTAL_SPLIT);
             splitPane.setDividerLocation(0.45);
@@ -1033,7 +796,7 @@ public class MainView extends FrameView {
         private int optType;
         private String str;
         /**
-         * optType 1:复制;2:粘帖;3:全选;4:清空
+         * optType 1:复制;2:粘贴;3:全选;4:清空
          * @param optType
          */
         public TextAreaMenuItemActionListener(int optType){
@@ -1054,34 +817,20 @@ public class MainView extends FrameView {
     }//end TreeNodeCopyActionListener
 
 
-    private void openFileAction(JTextArea textArea) {
-        String title = resourceMap.getString("openDlg.text");
-        java.awt.FileDialog openDlg = new java.awt.FileDialog(getFrame(), title, java.awt.FileDialog.LOAD);
-        openDlg.setVisible(true);
-        File file = new File(openDlg.getDirectory(),openDlg.getFile()); //fc.getSelectedFile();
-        if(file==null||file.getPath().length()==0) return;
-        BufferedReader reader = null;
-        StringBuilder sb = new StringBuilder();
+    private Path chooseFile(int mode) {
+        String title = resourceMap.getString(mode == FileDialog.LOAD ? "openDlg.text" : "closeDlg.text");
+        FileDialog dialog = new FileDialog(getFrame(), title, mode);
         try {
-            InputStreamReader isr = new InputStreamReader(new FileInputStream(file), "GBK");
-            reader = new BufferedReader(isr);
-            String temp = null;
-            while ((temp = reader.readLine()) != null) {
-                sb.append(temp);
-            }
-            reader.close();
-        } catch (IOException e) {
-
+            dialog.setVisible(true);
+            return JsonFiles.selection(dialog.getDirectory(), dialog.getFile());
         } finally {
-            if (reader != null) {
-                try {
-                    reader.close();
-                } catch (IOException e1) {
-                }
-            }
+            dialog.dispose();
         }
-        textArea.setText(sb.toString());
-        formatJson();
+    }
+
+    private void openFileAction() {
+        Path path = chooseFile(FileDialog.LOAD);
+        if (path != null) activeTab().open(path);
     }
 
     private void codeChangeAction(){
@@ -1122,30 +871,29 @@ public class MainView extends FrameView {
 
     }
 
-    private void saveFileAction(JTextArea textArea) {
- //       JFileChooser open = new JFileChooser();
-        String title = resourceMap.getString("closeDlg.text");
-        java.awt.FileDialog closeDlg = new java.awt.FileDialog(getFrame(), title, java.awt.FileDialog.SAVE);
-        closeDlg.setVisible(true);
-        File file = new File(closeDlg.getDirectory(),closeDlg.getFile());
-        if(file==null||file.getPath().length()==0) return;
-        BufferedWriter write= null;
-        StringBuilder sb = new StringBuilder();
-        try {
-            OutputStreamWriter osw = new OutputStreamWriter(new FileOutputStream(file),"GBK");
-            write = new BufferedWriter(osw);
-            String text = StringUtils.replace(textArea.getText(), "\n", "\r\n");
-            write.write(text, 0, text.length());
-            write.close();
-        } catch (IOException e) {
+    private void saveFileAction(JMenuItem save) {
+        Path path = chooseFile(FileDialog.SAVE);
+        if (path == null) return;
+        String text = getTextArea().getText();
+        save.setEnabled(false);
+        saving = true;
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws IOException {
+                JsonFiles.save(path, text);
+                return null;
+            }
 
-        } finally {
-            if (write != null) {
+            @Override protected void done() {
+                saving = false;
+                save.setEnabled(true);
                 try {
-                    write.close();
-                } catch (IOException e1) {
+                    get();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    showMessageDialog("保存文件失败", path + "\n" + ex.getCause().getMessage());
                 }
             }
-        }
+        }.execute();
     }
 }

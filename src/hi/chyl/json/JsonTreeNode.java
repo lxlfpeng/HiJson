@@ -2,6 +2,7 @@ package hi.chyl.json;
 
 import com.google.gson.JsonElement;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import javax.swing.tree.DefaultMutableTreeNode;
 
 /** Keep the original key and value independent of the rendered tree label. */
@@ -10,6 +11,7 @@ final class JsonTreeNode extends DefaultMutableTreeNode {
 
     JsonTreeNode(String key, JsonElement value) {
         super(key);
+        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
         this.value = value;
         if (value == null) return; // Empty preview before the first parse.
         if (value.isJsonObject()) {
@@ -38,10 +40,6 @@ final class JsonTreeNode extends DefaultMutableTreeNode {
     @Override
     public String toString() {
         if (value == null || value.isJsonObject() || value.isJsonArray()) return key();
-        String text = displayValue();
-        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
-            text = "\"" + text + "\"";
-        }
-        return key() + Kit.split + text;
+        return key() + Kit.split + (value.isJsonNull() ? "<null>" : value.toString());
     }
 }

@@ -16,8 +16,6 @@ import javax.swing.tree.TreePath;
 
 final class JsonTreeMenu extends JPopupMenu {
     private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().serializeNulls()
-            .setPrettyPrinting().create();
 
     private enum Copy { KEY, VALUE, PAIR, PATH, NODE, FORMATTED, SIMILAR, MAP }
 
@@ -79,7 +77,7 @@ final class JsonTreeMenu extends JPopupMenu {
             case VALUE: return valueText(node);
             case PAIR: return JSON.toJson(node.key()) + ": " + JSON.toJson(node.value);
             case NODE: return JSON.toJson(node.value);
-            case FORMATTED: return PRETTY.toJson(node.value);
+            case FORMATTED: return JsonDocument.PRETTY.toJson(node.value);
             case PATH: return nodePath();
             case SIMILAR: return similarValues();
             case MAP: return JSON.toJson(node.key()) + "," + JSON.toJson(valueText(node));
