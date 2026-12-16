@@ -39,6 +39,8 @@ public class MainApp extends SingleFrameApplication {
      * Main method launching the application.
      */
     public static void main(String[] args) {
+        // Route macOS Quit through the same window-closing listeners as the close button.
+        System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
         launch(MainApp.class, args);
     }
 }

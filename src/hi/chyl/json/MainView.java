@@ -4,20 +4,15 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Image;
-import java.awt.Toolkit;
-import java.awt.datatransfer.Clipboard;
-import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentEvent;
@@ -36,17 +31,17 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
-import java.util.HashMap;
-import java.util.Iterator;
+import java.util.EventObject;
 import java.util.List;
-import java.util.Map;
 import javax.swing.ActionMap;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
-import javax.swing.event.ListDataEvent;
+import javax.swing.JCheckBoxMenuItem;
 import org.jdesktop.application.SingleFrameApplication;
 import org.jdesktop.application.FrameView;
 import javax.swing.JDialog;
@@ -55,6 +50,7 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -65,6 +61,7 @@ import javax.swing.JToolBar;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
@@ -77,6 +74,7 @@ import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import org.apache.commons.lang.StringEscapeUtils;
 import org.apache.commons.lang.StringUtils;
+import org.fife.ui.rsyntaxtextarea.RSyntaxDocument;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
@@ -88,25 +86,40 @@ import org.netbeans.swing.tabcontrol.DefaultTabDataModel;
 import org.netbeans.swing.tabcontrol.TabData;
 import org.netbeans.swing.tabcontrol.TabDataModel;
 import org.netbeans.swing.tabcontrol.TabbedContainer;
-import org.netbeans.swing.tabcontrol.event.ComplexListDataEvent;
-import org.netbeans.swing.tabcontrol.event.ComplexListDataListener;
 
 public class MainView extends FrameView {
     private JDialog     aboutBox;
     private TabDataModel tabDataModel;
     private TabbedContainer  tabbedContainer;
-    private Map jsonEleTreeMap = new HashMap();
     private boolean isTxtFindDlgOpen = false;
     private boolean isTreeFinDlgdOpen = false;
     private List<TreePath> treePathLst = new ArrayList<TreePath>();
-    private char dot = 30;
     private int curPos = 0;
     private ResourceMap resourceMap;
+    private final Path sessionFile;
+    private final JCheckBoxMenuItem restoreOnStartup = new JCheckBoxMenuItem("启动时恢复上次会话");
     
     public MainView(SingleFrameApplication app) {
         super(app);
+        sessionFile = app.getContext().getLocalStorage().getDirectory().toPath().resolve("session.json");
         resourceMap = Application.getInstance(MainApp.class).getContext().getResourceMap(MainView.class);
         initUI();
+        app.addExitListener(new Application.ExitListener() {
+            public boolean canExit(EventObject event) {
+                if (!restoreOnStartup.isSelected()) return true;
+                try {
+                    saveSession();
+                    return true;
+                } catch (IOException ex) {
+                    return JOptionPane.showConfirmDialog(getFrame(),
+                            "无法保存本次会话。仍要退出吗？\n" + ex.getMessage(),
+                            "会话保存失败", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
+                            == JOptionPane.YES_OPTION;
+                }
+            }
+
+            public void willExit(EventObject event) {}
+        });
     }
 
 
@@ -343,6 +356,26 @@ public class MainView extends FrameView {
 
         menuBar.add(toolMenu);
 
+        JMenu settingsMenu = new JMenu("设置");
+        restoreOnStartup.setToolTipText("将标签页内容以明文保存在本机，关闭后删除保存的会话");
+        restoreOnStartup.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent event) {
+                boolean enabled = restoreOnStartup.isSelected();
+                try {
+                    if (enabled) {
+                        saveSession();
+                    } else {
+                        Files.deleteIfExists(sessionFile);
+                    }
+                } catch (IOException ex) {
+                    restoreOnStartup.setSelected(!enabled);
+                    showMessageDialog(enabled ? "无法保存会话" : "无法删除已保存的会话", ex.getMessage());
+                }
+            }
+        });
+        settingsMenu.add(restoreOnStartup);
+        menuBar.add(settingsMenu);
+
         helpMenu.setText(resourceMap.getString("helpMenu.text"));
         helpMenu.setName("helpMenu");
 
@@ -362,31 +395,63 @@ public class MainView extends FrameView {
     }
 
 
-    private void initTabbedContainer() {
-        TabData tabData = newTabData("Welcome!","This is a Tab!",null);
-	tabDataModel = new DefaultTabDataModel(new TabData[] { tabData });
-	tabbedContainer = new TabbedContainer(tabDataModel,TabbedContainer.TYPE_EDITOR);
-        tabbedContainer.getSelectionModel().setSelectedIndex(0);
-        tabbedContainer.setShowCloseButton(true);
-        tabDataModel.addComplexListDataListener(new ComplexListDataListener() {
-            public void indicesAdded(ComplexListDataEvent clde) {}
-            public void indicesRemoved(ComplexListDataEvent clde) {}
-            public void indicesChanged(ComplexListDataEvent clde) {}
-            public void intervalAdded(ListDataEvent e) {}
-            public void intervalRemoved(ListDataEvent e) {
-                ComplexListDataEvent ce = (ComplexListDataEvent)e;
-                TabData[] tbArr = ce.getAffectedItems();
-                if(tbArr!=null && tbArr.length>0){
-                     tbArr[0].getText();
-                     JTree tree = getTree(tbArr[0]);
-                     if(tree!=null){
-                         jsonEleTreeMap.remove(tree.hashCode());
-                         System.out.println("Remove HashCode: "+ tree.hashCode() + ". Close Tab: " + tbArr[0].getText() + " !");
-                     }
+    private void saveSession() throws IOException {
+        EditorSession session = new EditorSession();
+        session.selectedIndex = getTabIndex();
+        for (TabData tab : tabDataModel.getTabs()) {
+            session.tabs.add(new EditorSession.Tab(tab.getText(), getTextArea(tab).getText()));
+        }
+        session.save(sessionFile);
+    }
+
+    private EditorSession loadSession() {
+        try {
+            return EditorSession.load(sessionFile);
+        } catch (IOException ex) {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                    showMessageDialog("无法恢复上次会话", "已保留原会话文件。\n" + sessionFile);
                 }
+            });
+            return null;
+        }
+    }
+
+    private TabData restoreTab(EditorSession.Tab saved) {
+        TabData tab = newTabData(saved.title, saved.title, null);
+        RSyntaxTextArea editor = (RSyntaxTextArea) getTextArea(tab);
+        editor.setText(saved.text);
+        editor.discardAllEdits();
+        editor.setCaretPosition(0);
+        if (saved.text.trim().isEmpty()) return tab;
+        try {
+            // Rebuild the tree without formatting or modifying drafts.
+            JsonElement element = new JsonParser().parse(saved.text);
+            setJsonTree(getTree(tab), element);
+        } catch (JsonParseException ex) {
+            // Incomplete JSON is a valid editor draft. Leave its tree empty.
+        }
+        return tab;
+    }
+
+    private void initTabbedContainer() {
+        EditorSession session = loadSession();
+        restoreOnStartup.setSelected(session != null);
+        TabData[] tabs;
+        int selected = 0;
+        if (session == null || session.tabs.isEmpty()) {
+            tabs = new TabData[] { newTabData("Welcome!", "This is a Tab!", null) };
+        } else {
+            tabs = new TabData[session.tabs.size()];
+            for (int i = 0; i < tabs.length; i++) {
+                tabs[i] = restoreTab(session.tabs.get(i));
             }
-            public void contentsChanged(ListDataEvent e) {}
-        });
+            selected = session.selectedIndex;
+        }
+        tabDataModel = new DefaultTabDataModel(tabs);
+        tabbedContainer = new TabbedContainer(tabDataModel, TabbedContainer.TYPE_EDITOR);
+        tabbedContainer.getSelectionModel().setSelectedIndex(selected);
+        tabbedContainer.setShowCloseButton(true);
 
         tabbedContainer.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
@@ -462,6 +527,7 @@ public class MainView extends FrameView {
 //        textArea.addMouseListener(new TextAreaMouseListener());
         RSyntaxTextArea textArea = new RSyntaxTextArea();
         textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT);
+        ((RSyntaxDocument) textArea.getDocument()).setSyntaxStyle(new JsonTokenMaker());
         textArea.setCodeFoldingEnabled(true);
         textArea.setAntiAliasingEnabled(true);
         textArea.setAutoscrolls(true);
@@ -481,7 +547,7 @@ public class MainView extends FrameView {
     }
 
     private JTree newTree(){
-        DefaultMutableTreeNode root = new DefaultMutableTreeNode("o-JSON");
+        JsonTreeNode root = new JsonTreeNode("JSON", null);
         DefaultTreeModel model = new DefaultTreeModel(root);
         JTree tree = new JTree(model);
         tree.addTreeSelectionListener(new javax.swing.event.TreeSelectionListener() {
@@ -490,8 +556,7 @@ public class MainView extends FrameView {
             }
         });
         setNodeIcon(tree);
-        tree.addMouseListener(new TreeMouseListener(tree));
-        System.out.println("New HashCode : " + tree.hashCode());
+        JsonTreeMenu.install(tree);
         return tree;
     }
 
@@ -508,28 +573,15 @@ public class MainView extends FrameView {
     }
 
     private void treeSelection(JTree tree,JTable table){
-        DefaultMutableTreeNode selNode = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-        if(selNode==null){
-            //System.out.println("jTree1ValueChanged:selNode is null");
-            return;
-        }
-        String col[] ={"key","value"};
-        DefaultTableModel tm = (DefaultTableModel)table.getModel();
-        tm.setColumnCount(2);
-        tm.setColumnIdentifiers(col);
-        if(selNode.isLeaf()){
-            tm.setRowCount(1);
-            String arr[]  = Kit.pstr(selNode.toString());
-            tm.setValueAt(arr[1], 0, 0);
-            tm.setValueAt(arr[2], 0, 1);
-        } else {
-            int childCount = selNode.getChildCount();
-            tm.setRowCount(childCount);
-            for(int i = 0; i < childCount; i++){
-                String arr[]  = Kit.pstr(selNode.getChildAt(i).toString());
-                tm.setValueAt(arr[1], i, 0);
-                tm.setValueAt(arr[2], i, 1);
-            }
+        JsonTreeNode selNode = (JsonTreeNode) tree.getLastSelectedPathComponent();
+        if (selNode == null) return;
+        DefaultTableModel tm = (DefaultTableModel) table.getModel();
+        int rows = selNode.isLeaf() ? 1 : selNode.getChildCount();
+        tm.setRowCount(rows);
+        for (int i = 0; i < rows; i++) {
+            JsonTreeNode row = selNode.isLeaf() ? selNode : (JsonTreeNode) selNode.getChildAt(i);
+            tm.setValueAt(row.key(), i, 0);
+            tm.setValueAt(row.displayValue(), i, 1);
         }
         table.setModel(tm);
         TableColumn column0 = table.getColumnModel().getColumn(0);
@@ -551,15 +603,13 @@ public class MainView extends FrameView {
 
     private JTextArea getTextArea(){
         int selIndex = getTabIndex();
-        if(selIndex >= 0){
-            TabData selTabData = tabDataModel.getTab(selIndex);
-            JSplitPane selSplitPane = (JSplitPane)selTabData.getComponent();
-            JScrollPane sp = (JScrollPane)selSplitPane.getLeftComponent();
-            JViewport vp = (JViewport)sp.getComponent(0);
-            JTextArea ta = (JTextArea)vp.getComponent(0);
-            return ta;
-        }
-        return null;
+        return selIndex >= 0 ? getTextArea(tabDataModel.getTab(selIndex)) : null;
+    }
+
+    private JTextArea getTextArea(TabData tab) {
+        JSplitPane splitPane = (JSplitPane) tab.getComponent();
+        JScrollPane scrollPane = (JScrollPane) splitPane.getLeftComponent();
+        return (JTextArea) scrollPane.getViewport().getView();
     }
 
      private JTree getTree(TabData tabData){
@@ -633,158 +683,37 @@ public class MainView extends FrameView {
         }
         System.gc();
 
-        //创建树节点
-        JTree tree = getTree();
-        System.out.println("Put HashCode : " + tree.hashCode() + " . TabTitle : " + getTabTitle() +  " !");
-        jsonEleTreeMap.put(tree.hashCode(), jsonEle);
-        DefaultMutableTreeNode root = Kit.objNode("JSON");
-        DefaultTreeModel model = (DefaultTreeModel)tree.getModel();
-        try {
-            createJsonTree(jsonEle, root);
-            model.setRoot(root);
-            setNodeIcon(tree);
-        } catch (Exception ex) {
-            root.removeAllChildren();
-            model.setRoot(root);
-            showMessageDialog("创建json树失败！",ex.getMessage());
-        }
+        setJsonTree(getTree(), jsonEle);
         System.gc();
     }
 
-    private String getTabTitle(){
-        return tabDataModel.getTab(getTabIndex()).getText();
+    private void setJsonTree(JTree tree, JsonElement jsonEle) {
+        treePathLst.clear();
+        DefaultTreeModel model = (DefaultTreeModel) tree.getModel();
+        model.setRoot(new JsonTreeNode("JSON", jsonEle));
     }
 
-    /**
-     * 构造json树结构.
-     * @param obj JsonElement
-     * @param pNode DefaultMutableTreeNode
-     */
-    private void createJsonTree(JsonElement obj, DefaultMutableTreeNode pNode){
-            if(obj.isJsonNull()){
-                pNode.add(Kit.nullNode("NULL"));
-            }else if(obj.isJsonArray()){
-                createJsonArray(obj.getAsJsonArray(),pNode,"[0]");
-            }else if(obj.isJsonObject()){
-                JsonObject child = obj.getAsJsonObject();
-               // DefaultMutableTreeNode node = Kit.objNode(key);
-                createJsonObject(child,pNode);
-               // pNode.add(node);
-            }else if(obj.isJsonPrimitive()){
-                JsonPrimitive pri = obj.getAsJsonPrimitive();
-                formatJsonPrimitive("PRI",pri,pNode);
-            }
-    }
-    
-
-    /**
-     * 处理json数组.
-     * @param arr
-     * @param pNode
-     * @param key
-     */
-    private void createJsonArray(JsonArray arr,DefaultMutableTreeNode pNode,String key){
-        int index = 0;
-        DefaultMutableTreeNode child = Kit.arrNode(key);
-        for (Iterator it = arr.iterator(); it.hasNext();) {
-            JsonElement el = (JsonElement)it.next();
-            if(el.isJsonObject()){
-                JsonObject  obj = el.getAsJsonObject();
-                DefaultMutableTreeNode node = Kit.objNode(index);
-                createJsonObject(obj, node);
-                child.add(node);
-            }else if(el.isJsonArray()){
-                JsonArray lst = el.getAsJsonArray();
-                createJsonArray(lst,child,Kit.fkey(index));
-            }else if(el.isJsonNull()){
-                child.add(Kit.nullNode(index));
-            }else if(el.isJsonPrimitive()){
-                formatJsonPrimitive(Kit.fkey(index),el.getAsJsonPrimitive(),child);
-            }
-            ++index;
-        }
-        pNode.add(child);
-    }
-
-    /**
-     * 处理jsoon对象.
-     * @param obj
-     * @param pNode
-     */
-    private void createJsonObject(JsonObject obj, DefaultMutableTreeNode pNode){
-        for(Map.Entry<String, JsonElement> el : obj.entrySet()){
-            String key = el.getKey();
-            JsonElement val = el.getValue();
-            if(val.isJsonNull()){
-                pNode.add(Kit.nullNode(key));
-            }else if(val.isJsonArray()){
-                createJsonArray(val.getAsJsonArray(),pNode,key);
-            }else if(val.isJsonObject()){
-                JsonObject child = val.getAsJsonObject();
-                DefaultMutableTreeNode node = Kit.objNode(key);
-                createJsonObject(child,node);
-                pNode.add(node);
-            }else if(val.isJsonPrimitive()){
-                JsonPrimitive pri = val.getAsJsonPrimitive();
-                formatJsonPrimitive(key,pri,pNode);
-            }
-        }
-
-    }
-
-    private void formatJsonPrimitive(String key, JsonPrimitive pri, DefaultMutableTreeNode pNode) {
-        if(pri.isJsonNull()){
-            pNode.add(Kit.nullNode(key));
-        }else if (pri.isNumber()) {
-            pNode.add(Kit.numNode(key ,pri.getAsString()));
-        }else if (pri.isBoolean()) {
-            pNode.add(Kit.boolNode(key,pri.getAsBoolean()));
-        }else if (pri.isString()) {
-            pNode.add(Kit.strNode(key, pri.getAsString()));
-        }else if(pri.isJsonArray()){
-            createJsonArray(pri.getAsJsonArray(),pNode,key);
-        }else if(pri.isJsonObject()){
-                JsonObject child = pri.getAsJsonObject();
-                DefaultMutableTreeNode node = Kit.objNode(key);
-                createJsonObject(child,node);
-                pNode.add(node);
-        }else if(pri.isJsonPrimitive()){
-            formatJsonPrimitive(key,pri.getAsJsonPrimitive(),pNode);
-        }
-    }
-
-    private void setNodeIcon(JTree tree){
+    private void setNodeIcon(JTree tree) {
         tree.setCellRenderer(new DefaultTreeCellRenderer() {
+            private final Icon object = new ImageIcon(getClass().getResource("resources/o.gif"));
+            private final Icon array = new ImageIcon(getClass().getResource("resources/a.gif"));
+            private final Icon number = new ImageIcon(getClass().getResource("resources/n.gif"));
+            private final Icon text = new ImageIcon(getClass().getResource("resources/v.gif"));
+            private final Icon nil = new ImageIcon(getClass().getResource("resources/k.gif"));
+
             @Override
-            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded, boolean leaf,int row, boolean hasFocus) {
-                  super.getTreeCellRendererComponent(tree, value, sel, expanded,leaf, row, hasFocus);
-                  DefaultMutableTreeNode   node   =   (DefaultMutableTreeNode)value;
-                  String tmp = node.toString();
-                  if(tmp.startsWith(Kit.sArr)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/a.gif")));
-                      this.setText(tmp.substring(2));
-                  }else if(tmp.startsWith(Kit.sStr)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/v.gif")));
-                      this.setText(tmp.substring(2));
-                  }else if(tmp.startsWith(Kit.sObj)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/o.gif")));
-                      this.setText(tmp.substring(2));
-                  }else if(tmp.startsWith(Kit.sNum)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/n.gif")));
-                      this.setText(tmp.substring(2));
-                  }else if(tmp.startsWith(Kit.sNull)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/k.gif")));
-                      this.setText(tmp.substring(2));
-                  }else if(tmp.startsWith(Kit.sBool)){
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/v.gif")));
-                      this.setText(tmp.substring(2));
-                  }else{
-                      this.setIcon(new ImageIcon(getClass().getResource("resources/v.gif")));
-                      this.setText(tmp.substring(2));
-                  }
-                  return this;
+            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel,
+                    boolean expanded, boolean leaf, int row, boolean hasFocus) {
+                super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
+                JsonElement element = ((JsonTreeNode) value).value;
+                if (element == null || element.isJsonObject()) setIcon(object);
+                else if (element.isJsonArray()) setIcon(array);
+                else if (element.isJsonNull()) setIcon(nil);
+                else if (element.getAsJsonPrimitive().isNumber()) setIcon(number);
+                else setIcon(text);
+                return this;
             }
-         });
+        });
     }
 
     private void showMessageDialog(String title,String msg){
@@ -875,7 +804,7 @@ public class MainView extends FrameView {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) e.nextElement();
             if (node.isLeaf()) {
                 String str = node.toString();
-                if (str.substring(2).indexOf(findText) >= 0) {
+                if (str.indexOf(findText) >= 0) {
                     tree.expandPath(new TreePath(node.getPath()));
                     TreePath tp = expandTreeNode(tree,node.getPath(), true);
                     treePathLst.add(tp);
@@ -1062,198 +991,6 @@ public class MainView extends FrameView {
             splitPane.setDividerLocation(0.45);
         }
     }
-
-    private class TreeMouseListener implements MouseListener {
-        private JTree tree;
-        public TreeMouseListener(JTree tree){
-            this.tree = tree;
-        }
-
-        public void mouseClicked(MouseEvent e) {}
-
-        public void mousePressed(MouseEvent e) {}
-
-        public void mouseReleased(MouseEvent e) {
-            TreePath path = tree.getPathForLocation(e.getX(), e.getY());
-            if (path == null)  return;
-            tree.setSelectionPath(path);
-            DefaultMutableTreeNode selNode = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-            if (e.isPopupTrigger()) {
-                JPopupMenu popMenu = new JPopupMenu();
-                JMenuItem copyValue = new JMenuItem("复制 键值");
-                JMenuItem copyKey = new JMenuItem("复制 键名");
-                JMenuItem copyPath = new JMenuItem("复制 路径");
-                JMenuItem copyKeyValue = new JMenuItem("复制 键名键值");
-                JMenuItem copyNode = new JMenuItem("复制 节点内容");
-                JMenuItem copyPathAllVal = new JMenuItem("复制 同路径键值");
-                JMenuItem copySingleNodeString = new JMenuItem("复制 MAP式内容");
-                JMenuItem copyNodeFormat = new JMenuItem("复制 节点内容带格式");
-                
-                popMenu.add(copyKey);
-                popMenu.add(copyValue);
-                popMenu.add(copyPath);
-                popMenu.add(copyNode);
-                popMenu.add(copyKeyValue);
-                popMenu.add(copySingleNodeString);
-                popMenu.add(copyPathAllVal);
-                popMenu.add(copyNodeFormat);
-                copyKey.addActionListener(new TreeNodeMenuItemActionListener(tree,1, selNode));
-                copyValue.addActionListener(new TreeNodeMenuItemActionListener(tree,2, selNode));
-                copyKeyValue.addActionListener(new TreeNodeMenuItemActionListener(tree,3, selNode));
-                copyPath.addActionListener(new TreeNodeMenuItemActionListener(tree,4, path));
-                copyPathAllVal.addActionListener(new TreeNodeMenuItemActionListener(tree,5,selNode));
-                copyNode.addActionListener(new TreeNodeMenuItemActionListener(tree,6,path));
-                copyNodeFormat.addActionListener(new TreeNodeMenuItemActionListener(tree,7,path));
-                copySingleNodeString.addActionListener(new TreeNodeMenuItemActionListener(tree,8,selNode));
-                popMenu.show(e.getComponent(), e.getX(), e.getY());
-            }
-        }
-
-        public void mouseEntered(MouseEvent e) {}
-
-        public void mouseExited(MouseEvent e) {}
-    }
-
-    private class TreeNodeMenuItemActionListener implements ActionListener{
-        private int optType;
-        private Object obj;
-        private JTree tree;
-        /**
-         * optType 1:key;2:value;3:key value
-         * @param optType
-         * @param str
-         */
-        public TreeNodeMenuItemActionListener(JTree tree,int optType,Object obj){
-            this.optType = optType;
-            this.obj = obj;
-            this.tree = tree;
-        }
-        /**
-         * 复制节点路径.
-         * @param treePath
-         * @return 
-         */
-        public String copyTreeNodePath(TreePath treePath){
-            String str = "";
-            String s = "";
-            int len =  treePath.getPathCount() -1;
-            for(int i = 0; i <= len; i++){
-                s = treePath.getPathComponent(i).toString();
-                if(i>0) str += String.valueOf(dot);
-                if(i == len) {
-                    str += Kit.pstr(s)[1];
-                }else{
-                    str += s.substring(2);
-                }
-            }
-            str = StringUtils.replace(str, String.valueOf(dot)+"[", "[");
-            str = StringUtils.substring(str, 5);
-            return str;
-        }
-        /**
-         * 复制相似路径节点键值对.
-         * @param treeNode
-         * @return 
-         */
-        public String copySimilarPathKeyValue(TreeNode treeNode){
-            String str = "";
-            String key = Kit.pstr(treeNode.toString())[1];
-            TreeNode node = treeNode.getParent();
-            if(node==null) return "";
-            node = node.getParent();
-            if(node == null) return "";
-            int count = node.getChildCount();
-            int size = 0;
-            for(int i = 0; i < count; i++){
-                TreeNode child = node.getChildAt(i);
-                if(child==null) continue;
-                size = child.getChildCount();
-                for(int i2 = 0; i2 < size; i2++){
-                    TreeNode tmp = child.getChildAt(i2);
-                    if(tmp==null)continue;
-                    String arr[] = Kit.pstr(tmp.toString());
-                    if(key!=null && key.equals(arr[1])){
-                        str += arr[2] + "\n";
-                    }
-                }
-            }
-            return str;
-        }
-        /**
-         * 复制节点内容.
-         * @param path 节点路径
-         * @param isFormat 是否带格式
-         * @return 
-         */
-        private String copyNodeContent(String path,boolean isFormat){
-            String str = "";
-            String arr[] = StringUtils.split(path, String.valueOf(dot));
-            System.out.println("Get HashCode : " + tree.hashCode() + " . TabTitle : " + getTabTitle());
-            JsonElement obj = (JsonElement)jsonEleTreeMap.get(tree.hashCode());
-            if(arr.length>1){
-                for(int i =1; i< arr.length; i++){
-                    int index = Kit.getIndex(arr[i]);
-                    String key = Kit.getKey(arr[i]);
-                    if(obj.isJsonPrimitive())break;
-                    if(index==-1){
-                        obj = obj.getAsJsonObject().get(key);
-                    }else{
-                        obj = obj.getAsJsonObject().getAsJsonArray(key).get(index);
-                    }
-                }
-            }
-            if(obj!=null && !obj.isJsonNull()){
-                    GsonBuilder gb = new GsonBuilder();
-                    if(isFormat) gb.setPrettyPrinting();
-                    gb.serializeNulls();
-                    Gson gson = gb.create();
-                    str = gson.toJson(obj);
-            }
-            return str;
-        }
-        public void actionPerformed(ActionEvent e) {
-            if(obj==null) return;
-            StringSelection stringSelection = null;
-            Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            if(optType == 4){
-                 String path = copyTreeNodePath((TreePath)obj);
-                 path = StringUtils.replace(path, String.valueOf(dot), ".");
-                 stringSelection = new StringSelection(path);
-                 clipboard.setContents(stringSelection, null);
-                 return;
-            }
-            else if(optType == 5){
-                 stringSelection = new StringSelection(copySimilarPathKeyValue((TreeNode)obj));
-                 clipboard.setContents(stringSelection, null);
-                 return;
-            }
-            else if(optType == 6 || optType == 7){
-                String path = copyTreeNodePath((TreePath)obj);
-                boolean isForamt = false;
-                if(optType == 7) isForamt = true;
-                String str = copyNodeContent(path,isForamt);
-                stringSelection = new StringSelection(str);
-                clipboard.setContents(stringSelection, null);
-                 return;
-            }
-            else{
-                String str = obj.toString();
-                String[] arr = Kit.pstr(str);
-                 if("<null>".equals(arr[2])){
-                        arr[2] = "null";
-                 }
-                if (optType == 1 || optType == 2){
-                    stringSelection = new StringSelection(arr[optType]);
-                } else if (optType == 3) {
-                    stringSelection = new StringSelection(str.substring(2));
-                }else if(optType == 8){
-                    String temp = "\"" + arr[1] + "\",\"" + arr[2] + "\"";
-                    stringSelection = new StringSelection(temp);
-                }
-                clipboard.setContents(stringSelection, null);
-            }
-        }
-    }//end TreeNodeCopyActionListener
 
     private class TextAreaMouseListener implements MouseListener{
 
