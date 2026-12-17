@@ -23,11 +23,18 @@ import org.fife.ui.rtextarea.RTextScrollPane;
 /** One editor owns one background job. A result never follows the active tab. */
 final class EditorTab extends JPanel {
     final RSyntaxTextArea editor = new RSyntaxTextArea();
-    final JTree tree = new JTree(new JsonTreeNode("JSON", null));
+    final JTree tree = new JTree(new JsonTreeNode("JSON", null, null));
     final JSplitPane split;
     private final JPanel progress = new JPanel(new BorderLayout());
     private final JLabel message = new JLabel();
     private PreviewJob current;
+    private long revision;
+    private long savedRevision;
+    private final DocumentListener changes = new DocumentListener() {
+        @Override public void insertUpdate(DocumentEvent e) { edited(); }
+        @Override public void removeUpdate(DocumentEvent e) { edited(); }
+        @Override public void changedUpdate(DocumentEvent e) {}
+    };
 
     EditorTab() {
         super(new BorderLayout());
@@ -75,11 +82,7 @@ final class EditorTab extends JPanel {
         progress.setVisible(false);
         add(progress, BorderLayout.SOUTH);
         applyTheme();
-        editor.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { edited(); }
-            @Override public void removeUpdate(DocumentEvent e) { edited(); }
-            @Override public void changedUpdate(DocumentEvent e) {}
-        });
+        editor.getDocument().addDocumentListener(changes);
     }
 
     void applyTheme() {
@@ -87,13 +90,15 @@ final class EditorTab extends JPanel {
     }
 
     private void edited() {
+        revision++;
         cancelPreview();
-        if (((JsonTreeNode) tree.getModel().getRoot()).value != null) {
-            setRoot(new JsonTreeNode("JSON", null));
+        if (((JsonTreeNode) tree.getModel().getRoot()).type != null) {
+            setRoot(new JsonTreeNode("JSON", null, null));
         }
     }
 
     private void setRoot(JsonTreeNode root) {
+        JsonTreeMenu.cancelExpansion(tree);
         tree.setModel(new DefaultTreeModel(root));
         if (!root.isLeaf()) tree.expandRow(0);
     }
@@ -104,6 +109,31 @@ final class EditorTab extends JPanel {
 
     void open(Path path) {
         start(new PreviewJob(path, StandardCharsets.UTF_8, false));
+    }
+
+    boolean hasDraft() {
+        return revision != savedRevision && editor.getDocument().getLength() > 0;
+    }
+
+    long revision() {
+        return revision;
+    }
+
+    void markSaved(long snapshot) {
+        if (snapshot == revision) savedRevision = snapshot;
+    }
+
+    private void replaceFromFile(String text) {
+        // Reusing the old document keeps its gap buffer and line markers alive.
+        editor.getDocument().removeDocumentListener(changes);
+        RSyntaxDocument document = new RSyntaxDocument(SyntaxConstants.SYNTAX_STYLE_JSON);
+        editor.setDocument(document);
+        document.setSyntaxStyle(new JsonTokenMaker());
+        editor.setText(text);
+        editor.discardAllEdits();
+        editor.setCaretPosition(0);
+        document.addDocumentListener(changes);
+        savedRevision = ++revision;
     }
 
     void restore(String text) {
@@ -158,7 +188,9 @@ final class EditorTab extends JPanel {
             progress.setVisible(false);
             try {
                 JsonDocument doc = get();
-                if (!restoring && (path != null || !doc.formatted.equals(text))) {
+                if (path != null) {
+                    replaceFromFile(doc.formatted);
+                } else if (!restoring && !doc.formatted.equals(text)) {
                     editor.setText(doc.formatted);
                     editor.setCaretPosition(0);
                 }
@@ -178,8 +210,8 @@ final class EditorTab extends JPanel {
                     return;
                 }
                 if (path != null && text != null && cause instanceof JsonParseException) {
-                    editor.setText(text);
-                    editor.setCaretPosition(0);
+                    replaceFromFile(text);
+                    setRoot(new JsonTreeNode("JSON", null, null));
                 }
                 String title = cause instanceof IOException ? "打开文件失败" : "无法解析 JSON";
                 String detail = cause instanceof StackOverflowError ? "JSON 嵌套层数过多" : cause.getMessage();

@@ -8,6 +8,37 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class EditorTabTest {
+    @Test public void openingAnotherFileStartsANewUndoHistory() throws Exception {
+        Path file = Files.createTempFile("hijson-history", ".json");
+        AtomicReference<EditorTab> ref = new AtomicReference<>();
+        try {
+            SwingUtilities.invokeAndWait(() -> ref.set(new EditorTab()));
+            EditorTab tab = ref.get();
+            for (int i = 1; i <= 3; i++) {
+                Files.write(file, ("{\"id\":" + i + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                SwingUtilities.invokeAndWait(() -> tab.open(file));
+                waitUntilReady(tab);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertFalse(tab.editor.canUndo());
+                    assertFalse(tab.hasDraft());
+                    assertEquals(2, tab.tree.getRowCount());
+                });
+            }
+            SwingUtilities.invokeAndWait(() -> {
+                long snapshot = tab.revision();
+                tab.editor.append(" ");
+                tab.markSaved(snapshot);
+                assertTrue(tab.hasDraft());
+                assertEquals(0, root(tab).getChildCount());
+                assertTrue(tab.editor.canUndo());
+                tab.editor.undoLastAction();
+                assertTrue(tab.editor.getText().contains("\"id\": 3"));
+            });
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
     @Test public void backgroundWorkRespectsNewEditsAndTabOwnership() throws Exception {
         AtomicReference<EditorTab> first = new AtomicReference<>();
         AtomicReference<EditorTab> second = new AtomicReference<>();

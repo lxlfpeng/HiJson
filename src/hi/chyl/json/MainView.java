@@ -1,7 +1,7 @@
 package hi.chyl.json;
 
 import com.formdev.flatlaf.FlatClientProperties;
-import com.google.gson.JsonElement;
+import com.fasterxml.jackson.core.JsonToken;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -17,7 +17,6 @@ import java.awt.event.MouseListener;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -50,11 +49,8 @@ import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import javax.swing.text.Document;
-import javax.swing.text.Segment;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
-import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import org.apache.commons.lang.StringEscapeUtils;
 import org.jdesktop.application.Application;
@@ -72,13 +68,13 @@ public class MainView extends FrameView {
     private List<TreePath> treePathLst = new ArrayList<TreePath>();
     private int curPos = 0;
     private ResourceMap resourceMap;
-    private final Path sessionFile;
+    private final SessionStore sessions;
     private final JCheckBoxMenuItem restoreOnStartup = new JCheckBoxMenuItem("启动时恢复上次会话");
     
     public MainView(SingleFrameApplication app, Appearance appearance) {
         super(app);
         this.appearance = appearance;
-        sessionFile = app.getContext().getLocalStorage().getDirectory().toPath().resolve("session.json");
+        sessions = new SessionStore(app.getContext().getLocalStorage().getDirectory().toPath().resolve("session.json"));
         resourceMap = Application.getInstance(MainApp.class).getContext().getResourceMap(MainView.class);
         initUI();
         app.addExitListener(new Application.ExitListener() {
@@ -345,7 +341,7 @@ public class MainView extends FrameView {
                     if (enabled) {
                         saveSession();
                     } else {
-                        Files.deleteIfExists(sessionFile);
+                        sessions.delete();
                     }
                 } catch (IOException ex) {
                     restoreOnStartup.setSelected(!enabled);
@@ -403,16 +399,16 @@ public class MainView extends FrameView {
         for (int i = 0; i < tabs.getTabCount(); i++) {
             session.tabs.add(new EditorSession.Tab(tabs.getTitleAt(i), tab(i).editor.getText()));
         }
-        session.save(sessionFile);
+        sessions.save(session);
     }
 
     private EditorSession loadSession() {
         try {
-            return EditorSession.load(sessionFile);
+            return sessions.load();
         } catch (IOException ex) {
             SwingUtilities.invokeLater(new Runnable() {
                 public void run() {
-                    showMessageDialog("无法恢复上次会话", "已保留原会话文件。\n" + sessionFile);
+                    showMessageDialog("无法恢复上次会话", "已保留原会话文件。\n" + sessions.file + "\n" + ex.getMessage());
                 }
             });
             return null;
@@ -464,6 +460,7 @@ public class MainView extends FrameView {
 
     private void closeTab(int index) {
         tab(index).cancelPreview();
+        JsonTreeMenu.cancelExpansion(tab(index).tree);
         tabs.removeTabAt(index);
         if (tabs.getTabCount() == 0) addTab("Welcome!", true);
     }
@@ -500,11 +497,11 @@ public class MainView extends FrameView {
             public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel,
                     boolean expanded, boolean leaf, int row, boolean hasFocus) {
                 super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
-                JsonElement element = ((JsonTreeNode) value).value;
-                if (element == null || element.isJsonObject()) setIcon(object);
-                else if (element.isJsonArray()) setIcon(array);
-                else if (element.isJsonNull()) setIcon(nil);
-                else if (element.getAsJsonPrimitive().isNumber()) setIcon(number);
+                JsonToken element = ((JsonTreeNode) value).type;
+                if (element == null || element == JsonToken.START_OBJECT) setIcon(object);
+                else if (element == JsonToken.START_ARRAY) setIcon(array);
+                else if (element == JsonToken.VALUE_NULL) setIcon(nil);
+                else if (element.isNumeric()) setIcon(number);
                 else setIcon(text);
                 return this;
             }
@@ -513,11 +510,6 @@ public class MainView extends FrameView {
 
     private void showMessageDialog(String title,String msg){
         if(msg==null) msg = "";
-        String ex = "com.google.gson.stream.MalformedJsonException:";
-        int index = msg.indexOf(ex);
-        if(index>=0){
-            msg = msg.substring(index+ex.length());
-        }
         JDialog dlg = new JDialog(getFrame());
         dlg.setTitle(title);
         dlg.setMinimumSize(new Dimension(350, 160));
@@ -545,24 +537,6 @@ public class MainView extends FrameView {
         }
     }
 
-    private TreePath expandTreeNode(JTree tree,TreeNode[] arr, Boolean expand) {
-        TreePath[] tp = new TreePath[arr.length];
-        tp[0] = new TreePath(arr[0]);
-        int pos = 0;
-        for (int i = 1; i < arr.length; i++) {
-            tp[i] = tp[i - 1].pathByAddingChild(arr[i]);
-        }
-        for (int i = 0; i < arr.length; i++) {
-            if (expand) {
-                tree.expandPath(tp[i]);
-            } else {
-                tree.collapsePath(tp[i]);
-            }
-            pos = i;
-        }
-        return tp[pos];
-    }
-
     private void findTreeChildValue(String findText,List<TreePath> treePathLst) {
         JTree tree = getTree();
         DefaultMutableTreeNode root = (DefaultMutableTreeNode)tree.getModel().getRoot();
@@ -574,9 +548,7 @@ public class MainView extends FrameView {
             if (node.isLeaf()) {
                 String str = node.toString();
                 if (str.indexOf(findText) >= 0) {
-                    tree.expandPath(new TreePath(node.getPath()));
-                    TreePath tp = expandTreeNode(tree,node.getPath(), true);
-                    treePathLst.add(tp);
+                    treePathLst.add(new TreePath(node.getPath()));
                 }
             }
         }
@@ -584,7 +556,6 @@ public class MainView extends FrameView {
             tree.setSelectionPath(treePathLst.get(0));
             tree.scrollPathToVisible(treePathLst.get(0));
         }
-//        return treePathLst;
     }
 
     /**
@@ -615,7 +586,7 @@ public class MainView extends FrameView {
                 boolean flag = false;
                 modifyDialgTitle(openDlg,flag,-1);
                 if(type==1){
-                    flag =  startSegmentFindOrReplaceOperation(getTextArea(),textFieldFind.getText(), true, true,true);
+                    flag =  findText(getTextArea(),textFieldFind.getText(), true, true,true);
                 }else{
                     findTreeChildValue(textFieldFind.getText(),treePathLst);
                     if(!treePathLst.isEmpty()) flag = true;
@@ -630,7 +601,7 @@ public class MainView extends FrameView {
                 modifyDialgTitle(openDlg,flag,-1);
                 JTree tree = getTree();
                 if(type==1){
-                    flag =  startSegmentFindOrReplaceOperation(getTextArea(),textFieldFind.getText(), true, true,false);
+                    flag =  findText(getTextArea(),textFieldFind.getText(), true, true,false);
                 }else{
                     curPos++;
                     if(curPos<treePathLst.size()){
@@ -651,7 +622,7 @@ public class MainView extends FrameView {
                 JTree tree = getTree();
                 modifyDialgTitle(openDlg,flag,-1);
                  if(type==1){
-                    flag = startSegmentFindOrReplaceOperation(getTextArea(),textFieldFind.getText(), true, false,false);
+                    flag = findText(getTextArea(),textFieldFind.getText(), true, false,false);
                 }else{
                     curPos--;
                     if(curPos>=0){
@@ -698,48 +669,19 @@ public class MainView extends FrameView {
      * @param ignoreCase 是否区分大小写
      * @param down  查找方向（向上false，向下true）
      * @param isFirst 是否从开头开始查找
-     * @return
      */
-    public boolean startSegmentFindOrReplaceOperation(JTextArea textArea, String key, boolean ignoreCase, boolean down,boolean isFirst) {
-        int length = key.length();
-        Document doc = textArea.getDocument();
-        int offset = textArea.getCaretPosition();
-        int charsLeft = doc.getLength() - offset;
-        if(charsLeft <=0 ){
-            offset = 0;
-            charsLeft = doc.getLength() - offset;
-        }
-        if (!down) {
-            offset -= length;
-            offset--;
-            charsLeft = offset;
-        }
-        if(isFirst){
-            offset = 0;
-            charsLeft = doc.getLength() - offset;
-        }
-        Segment text = new Segment();
-        text.setPartialReturn(true);
-        try {
-            while (charsLeft > 0) {
-                doc.getText(offset, length, text);
-                if ((ignoreCase == true && text.toString().equalsIgnoreCase(key))
-                        || (ignoreCase == false && text.toString().equals(key))) {
-                    textArea.requestFocus();////焦点,才能能看到效果
-                    textArea.setSelectionStart(offset);
-                    textArea.setSelectionEnd(offset + length);
-                    return true;
-                }
-                charsLeft--;
-                if (down) {
-                    offset++;
-                } else {
-                    offset--;
-                }
-
+    static boolean findText(JTextArea textArea, String key, boolean ignoreCase, boolean down,boolean isFirst) {
+        if (key.isEmpty()) return false;
+        String text = textArea.getText();
+        int end = text.length() - key.length();
+        int start = down ? textArea.getSelectionEnd() : textArea.getSelectionStart() - key.length();
+        if (isFirst || (down && start == text.length())) start = 0;
+        for (int i = start; i >= 0 && i <= end; i += down ? 1 : -1) {
+            if (text.regionMatches(ignoreCase, i, key, 0, key.length())) {
+                textArea.requestFocusInWindow();
+                textArea.select(i, i + key.length());
+                return true;
             }
-        } catch (Exception e) {
-
         }
         return false;
     }
@@ -830,7 +772,12 @@ public class MainView extends FrameView {
 
     private void openFileAction() {
         Path path = chooseFile(FileDialog.LOAD);
-        if (path != null) activeTab().open(path);
+        if (path == null) return;
+        EditorTab destination = activeTab();
+        if (destination.hasDraft() || destination.isBusy()) {
+            destination = addTab(path.getFileName().toString(), true);
+        }
+        destination.open(path);
     }
 
     private void codeChangeAction(){
@@ -874,7 +821,9 @@ public class MainView extends FrameView {
     private void saveFileAction(JMenuItem save) {
         Path path = chooseFile(FileDialog.SAVE);
         if (path == null) return;
-        String text = getTextArea().getText();
+        EditorTab source = activeTab();
+        long snapshot = source.revision();
+        String text = source.editor.getText();
         save.setEnabled(false);
         saving = true;
         new SwingWorker<Void, Void>() {
@@ -888,6 +837,7 @@ public class MainView extends FrameView {
                 save.setEnabled(true);
                 try {
                     get();
+                    source.markSaved(snapshot);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException ex) {

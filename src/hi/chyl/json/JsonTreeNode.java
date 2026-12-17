@@ -1,29 +1,18 @@
 package hi.chyl.json;
 
-import com.google.gson.JsonElement;
-import java.util.Map;
-import java.util.concurrent.CancellationException;
+import com.fasterxml.jackson.core.JsonToken;
+import com.google.gson.JsonPrimitive;
 import javax.swing.tree.DefaultMutableTreeNode;
 
-/** Keep the original key and value independent of the rendered tree label. */
+/** Store the key and scalar text separately from the tree label. */
 final class JsonTreeNode extends DefaultMutableTreeNode {
-    final JsonElement value;
+    final JsonToken type;
+    final String text;
 
-    JsonTreeNode(String key, JsonElement value) {
+    JsonTreeNode(String key, JsonToken type, String text) {
         super(key);
-        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
-        this.value = value;
-        if (value == null) return; // Empty preview before the first parse.
-        if (value.isJsonObject()) {
-            for (Map.Entry<String, JsonElement> entry : value.getAsJsonObject().entrySet()) {
-                add(new JsonTreeNode(entry.getKey(), entry.getValue()));
-            }
-        } else if (value.isJsonArray()) {
-            int index = 0;
-            for (JsonElement item : value.getAsJsonArray()) {
-                add(new JsonTreeNode(Kit.fkey(index++), item));
-            }
-        }
+        this.type = type;
+        this.text = text;
     }
 
     String key() {
@@ -31,15 +20,14 @@ final class JsonTreeNode extends DefaultMutableTreeNode {
     }
 
     String displayValue() {
-        if (value == null || value.isJsonObject()) return Kit.object;
-        if (value.isJsonArray()) return Kit.array;
-        if (value.isJsonNull()) return "<null>";
-        return value.getAsString();
+        if (type == null || type == JsonToken.START_OBJECT) return "Object";
+        if (type == JsonToken.START_ARRAY) return "Array";
+        return type == JsonToken.VALUE_NULL ? "<null>" : text;
     }
 
     @Override
     public String toString() {
-        if (value == null || value.isJsonObject() || value.isJsonArray()) return key();
-        return key() + Kit.split + (value.isJsonNull() ? "<null>" : value.toString());
+        if (type == null || !type.isScalarValue()) return key();
+        return key() + " : " + (type == JsonToken.VALUE_STRING ? new JsonPrimitive(text).toString() : displayValue());
     }
 }

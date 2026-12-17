@@ -1,6 +1,5 @@
 package hi.chyl.json;
 
-import com.google.gson.JsonParser;
 import java.awt.Component;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
@@ -40,7 +39,7 @@ public final class JsonTreeMenuTest {
     private void run() throws Exception {
         String json = "{\"body\":{\"user\":{\"id\":1},\"tags\":[[null]]},\"id\":99,"
                 + "\"other\":{\"nested\":{\"a : b\":\"x\\\"y\"}}}";
-        JsonTreeNode root = new JsonTreeNode("JSON", JsonParser.parseString(json));
+        JsonTreeNode root = JsonDocument.parse(json).root;
         JTree tree = new JTree(root);
         TreePath all = new TreePath(root);
         TreePath body = child(all, 0);
@@ -83,11 +82,32 @@ public final class JsonTreeMenuTest {
         item(menu, "展开所有节点").doClick(0);
         check(tree.isExpanded(nested) && tree.isExpanded(user), "Re-expand failed");
 
-        JsonTreeNode array = new JsonTreeNode("JSON", JsonParser.parseString("[{\"id\":7},{\"id\":8}]"));
+        JsonTreeNode array = JsonDocument.parse("[{\"id\":7},{\"id\":8}]").root;
         JPopupMenu entry = new JsonTreeMenu(new JTree(array), child(child(new TreePath(array), 0), 0), clipboard);
         copy(entry, "复制 路径", "[0].id");
         copy(entry, "复制Value", "7");
         copy(entry, "复制 同路径键值", "7\n8\n");
+        JsonTreeNode nestedArray = JsonDocument.parse("[{\"user\":{\"id\":1},\"meta\":{\"id\":77}},"
+                + "{\"user\":null},{\"user\":{\"id\":2}}]").root;
+        TreePath firstId = child(child(child(new TreePath(nestedArray), 0), 0), 0);
+        copy(new JsonTreeMenu(new JTree(nestedArray), firstId, clipboard), "复制 同路径键值", "1\n2\n");
+    }
+
+    @org.junit.Test
+    public void largeExpansionYieldsAndCanBeCancelled() throws Exception {
+        String input = "[" + String.join(",", java.util.Collections.nCopies(2000, "[0]")) + "]";
+        JsonTreeNode root = JsonDocument.parse(input).root;
+        java.util.concurrent.atomic.AtomicReference<JTree> ref = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JTree tree = new JTree(root);
+            ref.set(tree);
+            JPopupMenu menu = new JsonTreeMenu(tree, new TreePath(root), clipboard);
+            item(menu, "展开所有节点").doClick(0);
+            check(tree.getRowCount() < 4001, "Blocked the EDT for the entire tree");
+            JsonTreeMenu.cancelExpansion(tree);
+            tree.collapseRow(0);
+        });
+        SwingUtilities.invokeAndWait(() -> check(ref.get().getRowCount() == 1, "Stale expansion resumed"));
     }
 
     @org.junit.Test
