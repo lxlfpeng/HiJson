@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=${1:?Specify a version, for example 2.2.0}
+version=${1:?Specify a version, for example 2.2.1}
 platform=${2:?Specify macOS-arm64, macOS-x64, Windows-x64 or Linux-x64}
 jpackage_version=$(jpackage --version | tr -d '\r')
 if [[ ! "$jpackage_version" =~ ^21([.+-]|$) ]]; then

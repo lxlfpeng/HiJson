@@ -53,14 +53,14 @@ java -jar target/HiJson.jar
 在目标系统上使用 JDK 21 的 jpackage 生成平台包。例如在 Apple Silicon 上执行以下命令，输出位于 `target/packages/`。
 
 ```sh
-bash scripts/package.sh 2.2.0 macOS-arm64
+bash scripts/package.sh 2.2.1 macOS-arm64
 ```
 
 其他目标为 `macOS-x64`、`Windows-x64` 和 `Linux-x64`。Windows 使用 Git Bash 和 WiX 3。
 
 ## 自动发布
 
-主分支推送和 PR 会运行测试并构建 JAR。在 Actions 中手动运行工作流可检查所有平台的包。发布时先同步更新 `pom.xml` 和 `src/hi/chyl/json/resources/MainApp.properties` 的版本，提交并推送后，再推送匹配的版本标签，例如 `v2.2.0`。所有平台打包成功后，工作流会校验五个文件并创建正式 GitHub Release。
+主分支推送和 PR 会运行测试并构建 JAR。在 Actions 中手动运行工作流可检查所有平台的包。发布时先同步更新 `pom.xml` 和 `src/hi/chyl/json/resources/MainApp.properties` 的版本，提交并推送后，再推送匹配的版本标签，例如 `v2.2.1`。所有平台打包成功后，工作流会校验五个文件并创建正式 GitHub Release。
 
 ## About
 
