@@ -2,14 +2,25 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>hi.chyl</groupId>
+  <groupId>dev.lxlfpeng</groupId>
   <artifactId>hijson</artifactId>
-  <version>2.2.1</version>
+  <version>2.3.1</version>
+  <name>HiJson</name>
+  <description>JSON Editor &amp; Viewer</description>
+  <developers>
+    <developer>
+      <id>lxlfpeng</id>
+      <url>https://github.com/lxlfpeng</url>
+    </developer>
+  </developers>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
   </properties>
   <dependencies>
+    <dependency>
+      <groupId>io.github.java-diff-utils</groupId><artifactId>java-diff-utils</artifactId><version>4.15</version>
+    </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-core</artifactId><version>2.21.10</version>
     </dependency>
@@ -24,9 +35,6 @@
     </dependency>
     <dependency>
       <groupId>org.jdesktop</groupId><artifactId>appframework</artifactId><version>1.0.3</version>
-    </dependency>
-    <dependency>
-      <groupId>commons-lang</groupId><artifactId>commons-lang</artifactId><version>2.6</version>
     </dependency>
     <dependency>
       <groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope>
@@ -68,8 +76,13 @@
                 </transformer>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                  <mainClass>hi.chyl.json.MainApp</mainClass>
-                  <manifestEntries><Multi-Release>true</Multi-Release></manifestEntries>
+                  <mainClass>dev.lxlfpeng.hijson.MainApp</mainClass>
+                  <manifestEntries>
+                    <Multi-Release>true</Multi-Release>
+                    <Implementation-Vendor>lxlfpeng</Implementation-Vendor>
+                    <Implementation-Title>${project.name}</Implementation-Title>
+                    <Implementation-Version>${project.version}</Implementation-Version>
+                  </manifestEntries>
                 </transformer>
               </transformers>
             </configuration>

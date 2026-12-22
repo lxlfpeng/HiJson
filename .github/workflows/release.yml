@@ -2,7 +2,7 @@ name: Build and release HiJson
 
 on:
   push:
-    branches: [master]
+    branches: [master, hijson]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -Fq "<maven.compiler.release>$JAVA_VERSION</maven.compiler.release>" pom.xml
-          grep -Fx "Application.version = V$version" src/hi/chyl/json/resources/MainApp.properties
+          grep -Fx "Application.version = $version" src/dev/lxlfpeng/hijson/resources/MainApp.properties
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::Expected tag v$version"
             exit 1
